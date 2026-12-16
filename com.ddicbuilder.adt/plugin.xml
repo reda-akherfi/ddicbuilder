@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <extension point="org.eclipse.ui.views">
+      <category id="com.ddicbuilder.adt.category" name="DDIC Builder"/>
+      <view id="com.ddicbuilder.adt.views.builder"
+            name="DDIC Builder"
+            category="com.ddicbuilder.adt.category"
+            class="com.ddicbuilder.adt.ui.DdicBuilderView"
+            icon="icons/ddic.png"/>
+   </extension>
+   <!-- Listed under "DDIC Builder" in Window > Preferences > General > Keys, where a key can be assigned. -->
+   <extension point="org.eclipse.ui.commands">
+      <category id="com.ddicbuilder.adt.commands" name="DDIC Builder"/>
+      <command id="com.ddicbuilder.adt.open" categoryId="com.ddicbuilder.adt.commands"
+               name="Open DDIC Builder" description="Show the DDIC Builder view"
+               defaultHandler="com.ddicbuilder.adt.ui.OpenViewHandler"/>
+   </extension>
+   <extension point="org.eclipse.ui.menus">
+      <menuContribution locationURI="menu:window?after=additions">
+         <command commandId="com.ddicbuilder.adt.open" icon="icons/ddic.png" label="DDIC Builder"/>
+      </menuContribution>
+   </extension>
+</plugin>

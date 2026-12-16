@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site>
+   <feature id="com.ddicbuilder.adt.feature" version="0.0.0">
+      <category name="ddicbuilder"/>
+   </feature>
+   <category-def name="ddicbuilder" label="DDIC Builder"/>
+</site>
