@@ -114,7 +114,7 @@ Export SO10… writes texts in this format, so an exported workbook can be run a
 
 * **SKIP** (default): an existing text (same name, ID, language) is shown as EXISTS, with who changed it last and when, and left alone.
 * **OVERWRITE**: Create asks a second time, listing the texts. Before anything is replaced, their current versions are read and written to `…_SO10_backup.xlsx` in the logs folder. That workbook is set to OVERWRITE and ITF, so running it puts the old versions back. A text whose backup fails is **not** replaced.
-* **Transport**: the plug-in adds `R3TR TEXT TEXT,<name>,<ID>,<language key>` to **your task** in that request (you must have a task in it; otherwise the text is saved and you get a warning). E071 is checked afterwards.
+* **Transport**: the plug-in adds `R3TR TEXT TEXT,<name>,<ID>,<language key>` to **your task** in that request (you must have a task in it; otherwise the text is saved and you get a warning). A new task is *unclassified* and refuses objects (TK 127); the plug-in classifies it first, as SE09 does when the first object goes in: development/correction on a workbench request, customizing task on a customizing request. E071 is checked afterwards.
 * Each text is locked while it is written (a text open in SO10 by someone else is reported as LOCKED), and the plug-in needs SO10 change authorization (S_SCRP_TXT) as usual.
 
 #### The helper class

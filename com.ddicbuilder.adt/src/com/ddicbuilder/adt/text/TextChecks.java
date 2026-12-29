@@ -100,7 +100,7 @@ public final class TextChecks {
                     it.errors.add("Transport " + it.transport + " does not exist in this system.");
                 } else if (!"D".equals(tr[0]) && !"L".equals(tr[0])) {
                     it.errors.add("Transport " + it.transport + " is not modifiable (status " + tr[0] + ", probably released).");
-                } else if (!"K".equals(tr[1]) && !"W".equals(tr[1]) && !"S".equals(tr[1]) && !"Q".equals(tr[1])) {
+                } else if (!"K".equals(tr[1]) && !"W".equals(tr[1]) && !"S".equals(tr[1]) && !"Q".equals(tr[1]) && !"X".equals(tr[1])) {
                     it.warnings.add("Transport " + it.transport + " has type " + tr[1] + "; texts normally go on a workbench (K) "
                             + "or customizing (W) request.");
                 }

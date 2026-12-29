@@ -290,8 +290,10 @@ public final class So10Runner {
                     m.append(", read back identical (").append(r.readBack.size()).append(" lines)");
                 }
                 if (r.transportStatus.equals("OK")) {
+                    String task = r.transportText.length() >= 10 ? r.transportText.substring(0, 10) : r.transportText;
+                    String note = r.transportText.length() > 10 ? r.transportText.substring(10) : "";
                     m.append("; on transport ").append(it.transport)
-                            .append(r.transportText.isEmpty() || r.transportText.equals(it.transport) ? "" : " (task " + r.transportText + ")");
+                            .append(task.isEmpty() || task.equals(it.transport) ? "" : " (task " + task + ")").append(note);
                 } else if (r.transportStatus.equals("ERROR")) {
                     m.append("; NOT on the transport: ").append(r.transportText);
                     it.warnings.add("Saved, but not added to the transport: " + r.transportText);
