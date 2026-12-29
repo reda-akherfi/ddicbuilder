@@ -105,9 +105,15 @@ public final class AdtBridge {
                 String dest = String.valueOf(call(ap, "getDestinationId"));
                 String sid = "";
                 String client = "";
+                String user = "";
                 try {
                     Object dd = call(ap, "getDestinationData");
                     client = str(call(dd, "getClient"));
+                    try {
+                        user = str(call(dd, "getUser")).toUpperCase();
+                    } catch (Throwable ignored) {
+                        // not needed: SAP takes the logon user
+                    }
                     sid = str(call(call(dd, "getSystemConfiguration"), "getSystemId"));
                 } catch (Throwable ignored) {
                     // fall back to the project name below
@@ -117,7 +123,7 @@ public final class AdtBridge {
                     sid = m.group(1);
                     if (client.isEmpty()) client = m.group(2);
                 }
-                out.add(new AdtSystem(p.getName(), dest, sid, client, ap));
+                out.add(new AdtSystem(p.getName(), dest, sid, client, user, ap));
             } catch (Throwable t) {
                 lastDiscoveryError = p.getName() + ": " + describe(t);
             }
@@ -405,7 +411,7 @@ public final class AdtBridge {
                 });
     }
 
-    private static Object messageBody(String contentType, byte[] bytes) throws Exception {
+    static Object messageBody(String contentType, byte[] bytes) throws Exception {
         try {
             return cls(BYTE_BODY).getConstructor(String.class, byte[].class).newInstance(contentType, bytes);
         } catch (ClassNotFoundException | NoSuchMethodException e) {
@@ -434,11 +440,11 @@ public final class AdtBridge {
 
     // ------------------------------------------------------------------ reflection helpers
 
-    private static Class<?> cls(String name) throws ClassNotFoundException {
+    static Class<?> cls(String name) throws ClassNotFoundException {
         return Class.forName(name, true, AdtBridge.class.getClassLoader());
     }
 
-    private static Object call(Object target, String name) throws Exception {
+    static Object call(Object target, String name) throws Exception {
         if (target == null) throw new IllegalStateException("null target for " + name + "()");
         return invoke(method(target, name, 0, -1, null), target);
     }
@@ -456,7 +462,7 @@ public final class AdtBridge {
     }
 
     /** Finds a public method whose parameter types accept exactly these arguments (null fits any object type). */
-    private static Method compatible(Object target, String name, Object... args) throws NoSuchMethodException {
+    static Method compatible(Object target, String name, Object... args) throws NoSuchMethodException {
         for (Method m : publicMethods(target.getClass())) {
             if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
             Class<?>[] p = m.getParameterTypes();
@@ -484,13 +490,13 @@ public final class AdtBridge {
         return Character.class;
     }
 
-    private static String signature(Method m) {
+    static String signature(Method m) {
         return m.getDeclaringClass().getSimpleName() + "." + m.getName() + Arrays.stream(m.getParameterTypes())
                 .map(Class::getName).collect(Collectors.joining(", ", "(", ")"));
     }
 
     /** Public methods, preferring ones declared on public types (internal impl classes are often not public). */
-    private static List<Method> publicMethods(Class<?> c) {
+    static List<Method> publicMethods(Class<?> c) {
         List<Method> preferred = new ArrayList<>();
         List<Method> others = new ArrayList<>();
         Set<Class<?>> types = new LinkedHashSet<>();
@@ -511,7 +517,7 @@ public final class AdtBridge {
         collectTypes(c.getSuperclass(), out);
     }
 
-    private static Object invoke(Method m, Object target, Object... args) throws Exception {
+    static Object invoke(Method m, Object target, Object... args) throws Exception {
         try {
             if (!Modifier.isPublic(m.getDeclaringClass().getModifiers())) m.setAccessible(true);
             return m.invoke(target, args);
@@ -527,7 +533,7 @@ public final class AdtBridge {
         }
     }
 
-    private static String signatures(Class<?> c, String name) {
+    static String signatures(Class<?> c, String name) {
         return publicMethods(c).stream().filter(m -> m.getName().equals(name))
                 .map(m -> m.getName() + Arrays.stream(m.getParameterTypes()).map(Class::getSimpleName)
                         .collect(Collectors.joining(", ", "(", ")")))
@@ -548,7 +554,7 @@ public final class AdtBridge {
 
     private static String str(Object o) { return o == null ? "" : o.toString().trim(); }
 
-    private static byte[] readAll(InputStream in) throws Exception {
+    static byte[] readAll(InputStream in) throws Exception {
         try (InputStream is = in) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];

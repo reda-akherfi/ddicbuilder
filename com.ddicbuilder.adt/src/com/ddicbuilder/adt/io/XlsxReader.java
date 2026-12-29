@@ -117,6 +117,7 @@ public final class XlsxReader {
             case "b":
                 return "1".equals(raw.trim()) ? "TRUE" : "FALSE";
             case "str":
+                return decodeEscapes(raw);
             case "e":
                 return raw;
             default:
@@ -153,7 +154,34 @@ public final class XlsxReader {
     private static String textOf(Element e) {
         StringBuilder sb = new StringBuilder();
         collectText(e, sb);
-        return sb.toString();
+        return decodeEscapes(sb.toString());
+    }
+
+    /**
+     * Excel writes characters XML can't hold, and sometimes line breaks, as _xHHHH_ (e.g. _x000D_ for a carriage
+     * return). A literal "_x" text is itself written as _x005F_x. Decoded left to right, as Excel does.
+     */
+    static String decodeEscapes(String s) {
+        if (s.indexOf("_x") < 0) return s;
+        StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        while (i < s.length()) {
+            if (i + 7 <= s.length() && s.charAt(i) == '_' && s.charAt(i + 1) == 'x' && s.charAt(i + 6) == '_'
+                    && isHex(s, i + 2, i + 6)) {
+                out.append((char) Integer.parseInt(s.substring(i + 2, i + 6), 16));
+                i += 7;
+            } else {
+                out.append(s.charAt(i++));
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isHex(String s, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (Character.digit(s.charAt(i), 16) < 0) return false;
+        }
+        return true;
     }
 
     private static void collectText(Node n, StringBuilder sb) {

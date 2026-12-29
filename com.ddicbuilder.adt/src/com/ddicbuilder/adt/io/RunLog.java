@@ -47,6 +47,7 @@ public final class RunLog implements AutoCloseable {
         if (it != null) {
             sb.append(",\"type\":").append(q(it.tadirObject()))
                     .append(",\"name\":").append(q(it.name()))
+                    .append(it.kind == PlanItem.Kind.TEXT ? ",\"language\":" + q(it.text.language) + ",\"textId\":" + q(it.text.textId) : "")
                     .append(",\"row\":").append(it.row())
                     .append(",\"package\":").append(q(it.packageName))
                     .append(",\"transport\":").append(q(it.transport))

@@ -5,6 +5,14 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter
 
 out = sys.argv[1]
+N = None
+# Example SO10 texts: safe ZDB_ names, every case worth seeing once
+TEXT_ROWS = [
+    ["ZDB_TEXT_GREETING", "EN", "Letter greeting", "Dear customer,\n\nThank you for your order.", N, N, N, N, N, N, N, N, N],
+    ["ZDB_TEXT_GREETING", "FR", "Formule d'appel", "Chère cliente, cher client,\n\nMerci pour votre commande.", N, N, N, N, N, N, N, N, N],
+    ["ZDB_TEXT_FOOTER", "EN", "Footer with special characters",
+     "Smith & Sons Ltd - prices < 100 EUR are payable within 30 days, net.\nInvoice &VBDKR-VBELN& of &VBDKR-FKDAT&.", N, N, N, N, N, N, N, N, N],
+]
 wb = Workbook()
 HEAD = PatternFill("solid", fgColor="1F4E78")
 HFONT = Font(bold=True, color="FFFFFF")
@@ -41,7 +49,13 @@ lines = [
     "DataElements: Name, Description, then EITHER Domain (from the Domains sheet or one that exists in SAP) OR DataType+Length.",
     "   Labels: Short max 10, Medium max 20, Long max 40, Heading max 55 characters. ChangeDocument: X = yes.",
     "",
-    "A row whose Name is empty or starts with # is skipped. Objects that already exist are left unchanged (never overwritten).",
+    "Texts (SO10 standard texts): one row per text and language: Name, Language (ISO: EN, FR, DE...), Title, Text. Type the text as in SO10:",
+    "   each line of the cell (Alt+Enter) becomes a paragraph; long lines are wrapped at 72 like SO10 does; & < and ,, are stored the way SO10 stores them.",
+    "   &SYMBOL& (e.g. &VBDKR-VBELN&) stays a SAPscript symbol (Symbols = LITERAL prints it as typed). Format ITF = expert mode: each line tag|content.",
+    "   IfExists SKIP (default) leaves existing texts alone; OVERWRITE replaces them after saving a backup workbook. A long text can span rows: same Name+Language, Part 1, 2, 3...",
+    "   Texts are client-specific and SO10 never records them on a transport: give TextTransport (or Transport) to add R3TR TEXT entries automatically.",
+    "",
+    "A row whose Name is empty or starts with # is skipped. Domains and data elements that already exist are never changed.",
     "Order of a run: check file -> check SAP (exists? package? transport?) -> create domains -> activate -> create data elements -> activate -> verify in DD01L/DD04L.",
     "The examples use the prefix ZDB_ and package $TMP: safe to try in a sandbox. Replace them with your own objects.",
 ]
@@ -55,9 +69,18 @@ sheet(st, ["Setting", "Value", "Notes"], [
     ["System", "ACA/900", "SID/client as Eclipse shows it. The plug-in will not run this file on another system. Empty = any system."],
     ["Package", "$TMP", "Default package for every row. $TMP = local, not transportable."],
     ["Transport", "", "Transport request, e.g. ACAK900123. Required for packages that do not start with $."],
-    ["Language", "EN", "Original (master) language of the texts, two-letter ISO code."],
-    ["IfExists", "SKIP", "Objects that already exist are skipped (only option for now)."],
-], [14, 22, 110])
+    ["Language", "EN", "Original language of domain and data element texts, two-letter ISO code. (SO10 texts: Language column of the Texts sheet.)"],
+    ["IfExists", "SKIP", "Domains and data elements that already exist are skipped (only option)."],
+    ["TextID", "ST", "SO10 texts: text ID when the row has none (ST = standard text)."],
+    ["TextIfExists", "SKIP", "SO10 texts that already exist: SKIP (leave alone) or OVERWRITE (replace; a backup workbook is written first)."],
+    ["TextFormat", "PLAIN", "PLAIN: type the text as in SO10. ITF: each line is tag|content, stored exactly (commands, <B> formats...)."],
+    ["TextLineBreak", "PARAGRAPH", "PLAIN texts: each line of the cell becomes a new paragraph (*), like Enter in SO10. NEWLINE: a line feed (/) instead."],
+    ["TextSymbols", "AUTO", "AUTO: &NAME& stays a SAPscript symbol, any other & is printed. LITERAL: every & is printed as typed."],
+    ["TextParagraph", "*", "Paragraph format of PLAIN lines: * (default) or one of the style's (e.g. AS, with TextStyle)."],
+    ["TextStyle", "", "SE72 style for the texts, or empty."],
+    ["TextLineWidth", "72", "Line width of the stored lines (SO10 editor: 72)."],
+    ["TextTransport", "", "Transport for the texts (their R3TR TEXT entries are added to your task). Empty = Transport above."],
+], [16, 22, 120])
 st.freeze_panes = "A2"
 
 dm = wb.create_sheet("Domains")
@@ -89,6 +112,16 @@ sheet(de, eh, [
     ["ZDB_NOTE", "Short note (built-in type)", None, "CHAR", 40, None, "Note", "Note", "Note", "Note", None, None, None, None, None],
     ["ZDB_MATERIAL", "Material (uses standard domain MATNR)", "MATNR", None, None, None, "Material", "Material", "Material", "Material", None, None, None, None, None],
 ], [32, 40, 20, 11, 8, 9, 12, 20, 40, 40, 14, 12, 15, 14, 14])
+
+tx = wb.create_sheet("Texts")
+sheet(tx, ["Name", "Language", "Title", "Text", "TextID", "IfExists", "Format", "Part", "Style", "Paragraph", "LineBreak", "Symbols", "Transport"],
+      TEXT_ROWS, [30, 10, 34, 90, 8, 11, 9, 6, 9, 10, 11, 10, 14])
+for row in tx.iter_rows(min_row=2, min_col=4, max_col=4):
+    for c in row:
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+for c, values in (("B", '"EN,FR,DE,ES,IT,NL,PT"'), ("F", '"SKIP,OVERWRITE"'), ("G", '"PLAIN,ITF"'), ("K", '"PARAGRAPH,NEWLINE"'), ("L", '"AUTO,LITERAL"')):
+    dv = DataValidation(type="list", formula1=values, allow_blank=True, showErrorMessage=False)
+    tx.add_data_validation(dv); dv.add(f"{c}2:{c}2000")
 
 for ws, col in ((dm, "C"), (de, "D")):
     dv = DataValidation(type="list", formula1=types, allow_blank=True, showErrorMessage=False)

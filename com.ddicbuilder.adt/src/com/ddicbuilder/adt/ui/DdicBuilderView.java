@@ -55,6 +55,7 @@ import com.ddicbuilder.adt.io.RunLog;
 import com.ddicbuilder.adt.io.SpecReader;
 import com.ddicbuilder.adt.model.PlanItem;
 import com.ddicbuilder.adt.model.Workbook;
+import com.ddicbuilder.adt.text.So10Runner;
 
 /**
  * Pick a system and an Excel file, Check (file + SAP, nothing is changed), then Create &amp; Activate.
@@ -77,6 +78,7 @@ public class DdicBuilderView extends ViewPart {
 
     /** The last check: valid for this system and this file version only. */
     private Validator.Result checked;
+    private Workbook checkedWorkbook;
     private AdtSystem checkedSystem;
     private File checkedFile;
     private long checkedStamp;
@@ -124,7 +126,7 @@ public class DdicBuilderView extends ViewPart {
 
         Composite actions = new Composite(parent, SWT.NONE);
         actions.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-        GridLayout al = new GridLayout(6, false);
+        GridLayout al = new GridLayout(7, false);
         al.marginWidth = 0;
         al.marginHeight = 0;
         actions.setLayout(al);
@@ -134,13 +136,17 @@ public class DdicBuilderView extends ViewPart {
         checkButton.addListener(SWT.Selection, e -> check());
         createButton = new Button(actions, SWT.PUSH);
         createButton.setText("2. Create && Activate");
-        createButton.setToolTipText("Create the READY objects, activate them and verify. Enabled after a clean check.");
+        createButton.setToolTipText("Create and activate the READY domains and data elements, save the READY SO10 texts, then verify. Enabled after a clean check.");
         createButton.setEnabled(false);
         createButton.addListener(SWT.Selection, e -> create());
         Button copy = new Button(actions, SWT.PUSH);
         copy.setText("Copy Table");
         copy.setToolTipText("Copy all rows as tab-separated text (paste into Excel or a chat)");
         copy.addListener(SWT.Selection, e -> copyTable());
+        Button export = new Button(actions, SWT.PUSH);
+        export.setText("Export SO10…");
+        export.setToolTipText("Read existing standard texts into a workbook (to see how SAP stores them, edit, or copy them)");
+        export.addListener(SWT.Selection, e -> exportTexts());
         Button logs = new Button(actions, SWT.PUSH);
         logs.setText("Logs Folder");
         logs.setToolTipText(RunLog.logsDir().getAbsolutePath());
@@ -168,7 +174,7 @@ public class DdicBuilderView extends ViewPart {
         ColumnViewerToolTipSupport.enableFor(viewer);
         column("Status", 80, it -> it.status.name(), true);
         column("Type", 90, PlanItem::typeLabel, false);
-        column("Name", 200, PlanItem::name, false);
+        column("Name", 200, PlanItem::displayName, false);
         column("Description", 220, PlanItem::description, false);
         column("Technical type", 130, PlanItem::typeSummary, false);
         column("Package", 90, it -> it.packageName, false);
@@ -212,6 +218,8 @@ public class DdicBuilderView extends ViewPart {
         Display d = viewer.getTable().getDisplay();
         switch (s) {
             case ACTIVE:
+            case SAVED:
+            case UPDATED:
                 return d.getSystemColor(SWT.COLOR_DARK_GREEN);
             case CREATED:
                 return d.getSystemColor(SWT.COLOR_DARK_BLUE);
@@ -317,6 +325,7 @@ public class DdicBuilderView extends ViewPart {
             return;
         }
         long stamp = file.lastModified();
+        Workbook book = wb;
         Validator.Result res = Validator.check(wb);
         if (!wb.system.isEmpty() && !sys.matches(wb.system)) {
             res.fileProblems.add(0, "This file is meant for " + wb.system + " (Settings > System), but " + sys.label()
@@ -359,6 +368,7 @@ public class DdicBuilderView extends ViewPart {
                         return;
                     }
                     checked = res;
+                    checkedWorkbook = book;
                     checkedSystem = sys;
                     checkedFile = file;
                     checkedStamp = stamp;
@@ -387,19 +397,52 @@ public class DdicBuilderView extends ViewPart {
         }
         int doms = 0;
         int dtels = 0;
+        int newTexts = 0;
+        int replaceTexts = 0;
         List<String> targets = new ArrayList<>();
+        List<String> textTargets = new ArrayList<>();
+        List<String> replaced = new ArrayList<>();
         for (PlanItem it : checked.items) {
             if (it.status != PlanItem.Status.READY) continue;
+            if (it.kind == PlanItem.Kind.TEXT) {
+                if (it.replaces) {
+                    replaceTexts++;
+                    if (replaced.size() < 12) replaced.add(it.displayName());
+                } else {
+                    newTexts++;
+                }
+                String t = it.transport.isEmpty() ? "no transport" : it.transport;
+                if (!textTargets.contains(t)) textTargets.add(t);
+                continue;
+            }
             if (it.kind == PlanItem.Kind.DOMAIN) doms++;
             else dtels++;
             String t = it.packageName + (it.transport.isEmpty() ? "" : " / " + it.transport);
             if (!targets.contains(t)) targets.add(t);
         }
-        String msg = "Create and activate on " + sys.label() + " (" + sys.projectName + "):\n\n"
-                + "  " + doms + " domain(s)\n  " + dtels + " data element(s)\n\n"
-                + "Package / transport: " + String.join(", ", targets) + "\n\n"
-                + "Objects marked EXISTS, INVALID or BLOCKED are not touched. Go ahead?";
-        if (!MessageDialog.openConfirm(shell, "DDIC Builder", msg)) return;
+        StringBuilder msg = new StringBuilder("Run on " + sys.label() + " (" + sys.projectName + "):\n\n");
+        if (doms + dtels > 0) {
+            msg.append("  ").append(doms).append(" domain(s) and ").append(dtels).append(" data element(s): create and activate\n")
+                    .append("     package / transport: ").append(String.join(", ", targets)).append("\n\n");
+        }
+        if (newTexts + replaceTexts > 0) {
+            msg.append("  ").append(newTexts).append(" new SO10 text(s)");
+            if (replaceTexts > 0) msg.append(" and ").append(replaceTexts).append(" SO10 text(s) to REPLACE");
+            msg.append("\n     client ").append(sys.client.isEmpty() ? "?" : sys.client)
+                    .append(" (standard texts belong to one client); transport: ").append(String.join(", ", textTargets))
+                    .append("\n     saved through a temporary helper class in $TMP, which is deleted afterwards\n\n");
+        }
+        msg.append("Rows marked EXISTS, INVALID or BLOCKED are not touched. Go ahead?");
+        if (!MessageDialog.openConfirm(shell, "DDIC Builder", msg.toString())) return;
+        if (replaceTexts > 0) {
+            String q = "These " + replaceTexts + " existing SO10 text(s) will be REPLACED on " + sys.label() + ":\n\n  "
+                    + String.join("\n  ", replaced) + (replaceTexts > replaced.size() ? "\n  ..." : "")
+                    + "\n\nTheir current version is read and saved to a backup workbook in the logs folder first; a text "
+                    + "whose backup fails is not replaced. Replace them?";
+            if (!MessageDialog.openQuestion(shell, "DDIC Builder: replace SO10 texts", q)) return;
+        }
+        boolean hasTexts = newTexts + replaceTexts > 0;
+        int lineWidth = checkedWorkbook == null ? 72 : checkedWorkbook.textLineWidth;
 
         RunLog runLog;
         try {
@@ -418,12 +461,24 @@ public class DdicBuilderView extends ViewPart {
         setRunning(true);
         Display display = shell.getDisplay();
         Job job = new Job("DDIC Builder: create on " + sys.label()) {
+            private String backup;
+            private String leftover;
+
             @Override
             protected IStatus run(IProgressMonitor monitor) {
                 String error = null;
                 try {
-                    Builder b = builder(sys, display, rl, monitor);
-                    b.run(res.items, poster(sys, monitor), monitor::isCanceled);
+                    Builder.Listener listener = listener(display, rl);
+                    SqlChecks.Runner sql = sqlRunner(sys, monitor);
+                    Builder b = new Builder(sql, listener);
+                    So10Runner texts = hasTexts
+                            ? new So10Runner(new AdtTextOps(sys, monitor), sql, listener, RunLog.logsDir(), sys.label(), lineWidth)
+                            : null;
+                    b.run(res.items, poster(sys, monitor), monitor::isCanceled, texts);
+                    if (texts != null && texts.backupFile != null) backup = texts.backupFile.getAbsolutePath();
+                    if (texts != null && !texts.classDeleted) {
+                        leftover = texts.className;
+                    }
                 } catch (Throwable t) {
                     error = AdtBridge.describe(t);
                 }
@@ -439,6 +494,11 @@ public class DdicBuilderView extends ViewPart {
                     viewer.refresh();
                     if (err != null) log("Run stopped: " + err);
                     log("Done: " + counts(res));
+                    if (backup != null) log("Backup of the replaced SO10 texts: " + backup);
+                    if (leftover != null) {
+                        MessageDialog.openWarning(getSite().getShell(), "DDIC Builder", "The temporary helper class " + leftover
+                                + " could not be deleted. Delete it in Project Explorer: Local Objects ($TMP) > Source Code Library > Classes.");
+                    }
                     checked = null; // a second run needs a fresh check
                     updateButtons();
                     summary.setText("Done: " + counts(res) + "   (Check again before another run)");
@@ -451,8 +511,15 @@ public class DdicBuilderView extends ViewPart {
     }
 
     private Builder builder(AdtSystem sys, Display display, RunLog rl, IProgressMonitor monitor) {
-        SqlChecks.Runner sql = (statement, rows) -> AdtBridge.runSql(sys, statement, rows, monitor);
-        return new Builder(sql, new Builder.Listener() {
+        return new Builder(sqlRunner(sys, monitor), listener(display, rl));
+    }
+
+    private static SqlChecks.Runner sqlRunner(AdtSystem sys, IProgressMonitor monitor) {
+        return (statement, rows) -> AdtBridge.runSql(sys, statement, rows, monitor);
+    }
+
+    private Builder.Listener listener(Display display, RunLog rl) {
+        return new Builder.Listener() {
             @Override
             public void changed(PlanItem item) {
                 display.asyncExec(() -> {
@@ -469,7 +536,7 @@ public class DdicBuilderView extends ViewPart {
             public void event(String kind, PlanItem item, String detail) {
                 if (rl != null) rl.write(kind, item, detail);
             }
-        });
+        };
     }
 
     private static Builder.Poster poster(AdtSystem sys, IProgressMonitor monitor) {
@@ -489,6 +556,68 @@ public class DdicBuilderView extends ViewPart {
                 return AdtBridge.describe(t);
             }
         };
+    }
+
+    // ------------------------------------------------------------------ export
+
+    private void exportTexts() {
+        if (running) return;
+        Shell shell = getSite().getShell();
+        AdtSystem sys = selectedSystem();
+        if (sys == null) {
+            MessageDialog.openInformation(shell, "DDIC Builder", "Open an ABAP project in Project Explorer first, then Refresh.");
+            return;
+        }
+        ExportDialog d = new ExportDialog(shell, sys.label(), state.getProperty("exportPattern", "Z*"));
+        if (d.open() != ExportDialog.OK) return;
+        state.setProperty("exportPattern", d.patternValue);
+        saveState();
+        FileDialog fd = new FileDialog(shell, SWT.SAVE);
+        fd.setText("Save the exported SO10 texts");
+        fd.setFilterExtensions(new String[] { "*.xlsx" });
+        fd.setFileName("SO10_" + sys.label().replaceAll("[^A-Za-z0-9]+", "-") + "_"
+                + d.patternValue.replaceAll("[^A-Za-z0-9_]+", "") + ".xlsx");
+        fd.setOverwrite(true);
+        String path = fd.open();
+        if (path == null) return;
+        File target = new File(path);
+        try {
+            if (!AdtBridge.ensureLoggedOn(sys, PlatformUI.getWorkbench().getProgressService())) return;
+        } catch (Throwable t) {
+            // reported by the run
+        }
+        log("---- Export SO10 texts " + d.patternValue + " (ID " + d.idValue
+                + (d.languageValue.isEmpty() ? "" : ", " + d.languageValue) + ") from " + sys.label());
+        setRunning(true);
+        Display display = shell.getDisplay();
+        String pattern = d.patternValue;
+        String id = d.idValue;
+        String lang = d.languageValue;
+        Job job = new Job("DDIC Builder: export SO10 texts from " + sys.label()) {
+            @Override
+            protected IStatus run(IProgressMonitor monitor) {
+                StringBuilder notes = new StringBuilder();
+                String result;
+                try {
+                    int n = com.ddicbuilder.adt.text.So10Export.export(new AdtTextOps(sys, monitor), sys.label(), pattern, id,
+                            lang, target, notes);
+                    result = n + " text(s) exported to " + target.getAbsolutePath();
+                } catch (Throwable t) {
+                    result = "Export failed: " + AdtBridge.describe(t);
+                }
+                String r = result;
+                display.asyncExec(() -> {
+                    if (viewer.getTable().isDisposed()) return;
+                    setRunning(false);
+                    for (String line : notes.toString().split("\n")) if (!line.isBlank()) log(line);
+                    log(r);
+                    if (r.contains("exported to")) Program.launch(target.getAbsolutePath());
+                });
+                return Status.OK_STATUS;
+            }
+        };
+        job.setUser(true);
+        job.schedule();
     }
 
     // ------------------------------------------------------------------ helpers
@@ -532,7 +661,7 @@ public class DdicBuilderView extends ViewPart {
         StringBuilder sb = new StringBuilder("Status\tType\tName\tDescription\tTechnical type\tPackage\tTransport\tRow\tMessage\n");
         for (Object o : (List<?>) in) {
             PlanItem it = (PlanItem) o;
-            sb.append(it.status).append('\t').append(it.typeLabel()).append('\t').append(it.name()).append('\t')
+            sb.append(it.status).append('\t').append(it.typeLabel()).append('\t').append(it.displayName()).append('\t')
                     .append(it.description()).append('\t').append(it.typeSummary()).append('\t').append(it.packageName)
                     .append('\t').append(it.transport).append('\t').append(it.row()).append('\t')
                     .append(it.detail().replace('\t', ' ').replace('\n', ' ')).append('\n');

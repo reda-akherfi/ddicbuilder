@@ -83,6 +83,12 @@ public final class Validator {
             for (PlanItem i : items) if (i.status == s) n++;
             return n;
         }
+
+        public int count(Status s, PlanItem.Kind kind) {
+            int n = 0;
+            for (PlanItem i : items) if (i.status == s && i.kind == kind) n++;
+            return n;
+        }
     }
 
     public static Result check(Workbook wb) {
@@ -157,8 +163,9 @@ public final class Validator {
                 it.message = "Its domain " + dom.name() + " has errors (row " + dom.row() + ").";
             }
         }
-        if (wb.domains.isEmpty() && wb.dataElements.isEmpty() && res.fileProblems.isEmpty()) {
-            res.fileProblems.add("The file contains no domains and no data elements.");
+        if (!wb.texts.isEmpty()) com.ddicbuilder.adt.text.TextValidator.check(wb, res.items, res.fileProblems);
+        if (wb.domains.isEmpty() && wb.dataElements.isEmpty() && wb.texts.isEmpty() && res.fileProblems.isEmpty()) {
+            res.fileProblems.add("The file contains no domains, data elements or texts.");
         }
         return res;
     }

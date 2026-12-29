@@ -6,9 +6,12 @@ public final class AdtSystem {
     public final String destinationId;
     public final String sid;
     public final String client;
+    /** Logon user as ADT knows it (upper case); may be empty. */
+    public final String user;
     final Object abapProject;
 
-    AdtSystem(String projectName, String destinationId, String sid, String client, Object abapProject) {
+    AdtSystem(String projectName, String destinationId, String sid, String client, String user, Object abapProject) {
+        this.user = user == null ? "" : user;
         this.projectName = projectName;
         this.destinationId = destinationId;
         this.sid = sid == null ? "" : sid;

@@ -2,6 +2,7 @@ package com.ddicbuilder.adt.io;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -9,6 +10,7 @@ import java.util.Map;
 
 import com.ddicbuilder.adt.model.DataElementSpec;
 import com.ddicbuilder.adt.model.DomainSpec;
+import com.ddicbuilder.adt.model.TextSpec;
 import com.ddicbuilder.adt.model.Workbook;
 
 /**
@@ -27,6 +29,8 @@ public final class SpecReader {
     public static Workbook read(Map<String, List<List<String>>> sheets) {
         Workbook wb = new Workbook();
         boolean anything = false;
+        // texts are read after Settings, whatever the sheet order, because their defaults come from there
+        Map<String, List<List<String>>> texts = new java.util.LinkedHashMap<>();
         for (Map.Entry<String, List<List<String>>> e : sheets.entrySet()) {
             String n = norm(e.getKey());
             switch (n) {
@@ -51,12 +55,21 @@ public final class SpecReader {
                     dataElements(wb, e.getKey(), e.getValue());
                     anything = true;
                     break;
+                case "texts":
+                case "text":
+                case "so10":
+                case "so10texts":
+                case "standardtexts":
+                    texts.put(e.getKey(), e.getValue());
+                    anything = true;
+                    break;
                 default:
                     // Instructions, notes, lookups...: ignored
             }
         }
+        for (Map.Entry<String, List<List<String>>> e : texts.entrySet()) texts(wb, e.getKey(), e.getValue());
         if (!anything) {
-            wb.readProblems.add("No sheet named Domains or DataElements found. Sheets in the file: "
+            wb.readProblems.add("No sheet named Domains, DataElements or Texts found. Sheets in the file: "
                     + String.join(", ", sheets.keySet()) + ". Start from the template (Template… button).");
         }
         return wb;
@@ -91,6 +104,40 @@ public final class SpecReader {
                 case "ifexists":
                 case "existing":
                     if (!val.isEmpty()) wb.ifExists = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textid":
+                    if (!val.isEmpty()) wb.textId = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textifexists":
+                    if (!val.isEmpty()) wb.textIfExists = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textformat":
+                    if (!val.isEmpty()) wb.textFormat = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textlinebreak":
+                    if (!val.isEmpty()) wb.textLineBreak = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textsymbols":
+                    if (!val.isEmpty()) wb.textSymbols = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textparagraph":
+                    if (!val.isEmpty()) wb.textParagraph = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textstyle":
+                    wb.textStyle = val.toUpperCase(Locale.ROOT);
+                    break;
+                case "textlinewidth":
+                case "textwidth":
+                    if (!val.isEmpty()) {
+                        try {
+                            wb.textLineWidth = (int) Double.parseDouble(val);
+                        } catch (NumberFormatException ex) {
+                            wb.readProblems.add("Settings: TextLineWidth \"" + val + "\" is not a number.");
+                        }
+                    }
+                    break;
+                case "texttransport":
+                    wb.textTransport = val.toUpperCase(Locale.ROOT);
                     break;
                 default:
                     break;
@@ -184,6 +231,104 @@ public final class SpecReader {
         }
     }
 
+    /**
+     * One row per text and language. A text too long for one cell (32,767 characters) or easier to write in pieces
+     * can use several rows with the same Name, Language and TextID, numbered 1, 2, 3... in the Part column;
+     * the parts are joined with a line break. Without Part numbers a repeated key is an error, never silently merged.
+     */
+    private static void texts(Workbook wb, String sheet, List<List<String>> rows) {
+        Header h = header(rows, "name", "textname", "tdname");
+        if (h == null) {
+            wb.readProblems.add(sheet + ": no header row with a Name column found.");
+            return;
+        }
+        final class Part {
+            int row;
+            int part;
+            TextSpec spec;
+        }
+        Map<String, List<Part>> byKey = new java.util.LinkedHashMap<>();
+        for (int i = h.index + 1; i < rows.size(); i++) {
+            List<String> r = rows.get(i);
+            String rawName = h.get(r, "name", "textname", "tdname");
+            String name = up(rawName);
+            if (name.isEmpty() || name.startsWith("#")) continue;
+            TextSpec t = new TextSpec();
+            t.row = i + 1;
+            t.rows.add(i + 1);
+            t.name = name;
+            if (!rawName.equals(name)) t.notes.add("Name written in upper case (" + name + "), as SO10 does.");
+            t.language = up(h.get(r, "language", "lang", "languagekey", "spras", "tdspras"));
+            t.textId = up(h.get(r, "textid", "id", "tdid"));
+            if (t.textId.isEmpty()) t.textId = wb.textId;
+            t.title = h.get(r, "title", "description", "tdtitle", "shorttext");
+            t.text = h.raw(r, "text", "content", "lines", "body");
+            t.format = up(h.get(r, "format", "textformat"));
+            t.ifExists = up(h.get(r, "ifexists", "existing", "mode"));
+            t.style = up(h.get(r, "style", "tdstyle"));
+            t.paragraph = up(h.get(r, "paragraph", "paragraphformat", "tag"));
+            t.lineBreak = up(h.get(r, "linebreak", "linebreaks", "newline"));
+            t.symbols = up(h.get(r, "symbols", "ampersand"));
+            t.transport = up(h.get(r, "transport", "transportrequest", "request", "corrnr"));
+            Part p = new Part();
+            p.row = i + 1;
+            p.spec = t;
+            String partText = h.get(r, "part", "partno", "sequence");
+            if (!partText.isEmpty()) {
+                try {
+                    double d = Double.parseDouble(partText.replace(',', '.'));
+                    if (d != Math.rint(d) || d < 1) throw new NumberFormatException();
+                    p.part = (int) d;
+                } catch (NumberFormatException ex) {
+                    t.problems.add("Part \"" + partText + "\" must be a whole number from 1.");
+                }
+            }
+            byKey.computeIfAbsent(t.key(), k -> new ArrayList<>()).add(p);
+        }
+        for (List<Part> parts : byKey.values()) {
+            if (parts.size() == 1) {
+                wb.texts.add(parts.get(0).spec);
+                continue;
+            }
+            TextSpec first = parts.get(0).spec;
+            List<String> rowList = new ArrayList<>();
+            for (Part p : parts) rowList.add(String.valueOf(p.row));
+            boolean numbered = true;
+            java.util.Set<Integer> seen = new java.util.HashSet<>();
+            for (Part p : parts) {
+                if (p.part <= 0 || !seen.add(p.part)) numbered = false;
+            }
+            if (!numbered) {
+                first.problems.add(first.label() + " (ID " + first.textId + ") appears on rows " + String.join(", ", rowList)
+                        + ". To split one text over several rows, number them 1, 2, 3... in the Part column; otherwise "
+                        + "remove the duplicates.");
+                wb.texts.add(first);
+                continue;
+            }
+            parts.sort((a, b) -> Integer.compare(a.part, b.part));
+            TextSpec merged = parts.get(0).spec;
+            StringBuilder text = new StringBuilder(merged.text);
+            merged.rows.clear();
+            for (Part p : parts) merged.rows.add(p.row);
+            merged.row = merged.rows.get(0);
+            for (int k = 1; k < parts.size(); k++) {
+                TextSpec t = parts.get(k).spec;
+                text.append('\n').append(t.text);
+                if (!t.title.isEmpty() && !t.title.equals(merged.title)
+                        || !t.format.isEmpty() && !t.format.equals(merged.format)
+                        || !t.ifExists.isEmpty() && !t.ifExists.equals(merged.ifExists)
+                        || !t.transport.isEmpty() && !t.transport.equals(merged.transport)) {
+                    merged.notes.add("Part " + parts.get(k).part + " (row " + parts.get(k).row + ") has other settings than part "
+                            + parts.get(0).part + "; the settings of part " + parts.get(0).part + " are used.");
+                }
+                merged.problems.addAll(t.problems);
+            }
+            merged.text = text.toString();
+            merged.notes.add("Joined from " + parts.size() + " parts (rows " + String.join(", ", rowList) + ").");
+            wb.texts.add(merged);
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** Column positions of a header row, by normalized name. */
@@ -194,6 +339,15 @@ public final class SpecReader {
         Header(int index, List<String> row) {
             this.index = index;
             for (int c = 0; c < row.size(); c++) cols.putIfAbsent(norm(row.get(c)), c);
+        }
+
+        /** Like get, but the value exactly as in the cell (leading blanks and line breaks matter in texts). */
+        String raw(List<String> row, String... names) {
+            for (String n : names) {
+                Integer c = cols.get(norm(n));
+                if (c != null) return c < row.size() ? row.get(c) : "";
+            }
+            return "";
         }
 
         /** Value of the first column found under any of the names; "" if none. */

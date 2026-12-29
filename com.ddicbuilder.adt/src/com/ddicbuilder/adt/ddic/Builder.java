@@ -55,7 +55,10 @@ public final class Builder {
         List<String> dtelNames = new ArrayList<>();
         Set<String> packages = new LinkedHashSet<>();
         Set<String> transports = new LinkedHashSet<>();
+        boolean anyDdic = false;
         for (PlanItem it : res.items) {
+            if (it.kind == Kind.TEXT) continue;
+            anyDdic = true;
             if (it.kind == Kind.DOMAIN) domNames.add(it.name());
             else dtelNames.add(it.name());
             if (it.status != Status.READY) continue;
@@ -65,8 +68,10 @@ public final class Builder {
         Set<String> allDomains = new LinkedHashSet<>(domNames);
         allDomains.addAll(res.externalDomains);
 
-        out.log("Checking " + allDomains.size() + " domain name(s), " + dtelNames.size() + " data element name(s), "
-                + packages.size() + " package(s), " + transports.size() + " transport(s) in SAP...");
+        if (anyDdic) {
+            out.log("Checking " + allDomains.size() + " domain name(s), " + dtelNames.size() + " data element name(s), "
+                    + packages.size() + " package(s), " + transports.size() + " transport(s) in SAP...");
+        }
         Map<String, String> domV = SqlChecks.domainVersions(sql, allDomains);
         Map<String, String> dtelV = SqlChecks.dataElementVersions(sql, dtelNames);
         Set<String> names = new LinkedHashSet<>(domNames);
@@ -76,7 +81,7 @@ public final class Builder {
         Map<String, String[]> trs = SqlChecks.transports(sql, transports);
 
         for (PlanItem it : res.items) {
-            if (it.status == Status.INVALID) continue;
+            if (it.status == Status.INVALID || it.kind == Kind.TEXT) continue;
             String versions = (it.kind == Kind.DOMAIN ? domV : dtelV).getOrDefault(it.name(), "");
             String pkg = dir.get(it.tadirObject() + " " + it.name());
             if (!versions.isEmpty() || pkg != null) {
@@ -127,16 +132,22 @@ public final class Builder {
                 it.message = "Its domain " + d.name() + " cannot be created (row " + d.row() + ").";
             }
         }
+        com.ddicbuilder.adt.text.TextChecks.check(res.items, sql, out);
         for (PlanItem it : res.items) out.changed(it);
     }
 
     // ------------------------------------------------------------------ run
 
-    public void run(List<PlanItem> items, Poster poster, BooleanSupplier cancelled) throws Exception {
+    /**
+     * Domains, then data elements, then SO10 texts (independent of the others: a failed domain doesn't stop a text).
+     * texts may be null when there are none.
+     */
+    public void run(List<PlanItem> items, Poster poster, BooleanSupplier cancelled,
+            com.ddicbuilder.adt.text.So10Runner texts) throws Exception {
         List<PlanItem> doms = new ArrayList<>();
         List<PlanItem> dtels = new ArrayList<>();
         for (PlanItem it : items) {
-            if (it.status != Status.READY) continue;
+            if (it.status != Status.READY || it.kind == Kind.TEXT) continue;
             (it.kind == Kind.DOMAIN ? doms : dtels).add(it);
         }
         Map<String, PlanItem> domByName = domainsByName(items);
@@ -157,6 +168,8 @@ public final class Builder {
         activate(dtels, poster, "data element");
 
         verify(items);
+
+        if (texts != null) texts.run(items, cancelled);
     }
 
     private void createAll(List<PlanItem> items, Poster poster, BooleanSupplier cancelled) {
@@ -261,7 +274,7 @@ public final class Builder {
         List<String> doms = new ArrayList<>();
         List<String> dtels = new ArrayList<>();
         for (PlanItem it : items) {
-            if (it.status != Status.CREATED) continue;
+            if (it.status != Status.CREATED || it.kind == Kind.TEXT) continue;
             (it.kind == Kind.DOMAIN ? doms : dtels).add(it.name());
         }
         if (doms.isEmpty() && dtels.isEmpty()) return;
