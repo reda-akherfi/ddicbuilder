@@ -29,6 +29,19 @@ jobs:
       - name: Build plug-in, feature and update site
         run: mvn -B -ntp clean verify
 
+      - name: Check that the plug-in has its template, icon and classes
+        run: |
+          jar=$(ls com.ddicbuilder.site/target/repository/plugins/com.ddicbuilder.adt_*.jar | head -1)
+          echo "Checking $jar"
+          unzip -l "$jar" > contents.txt
+          for f in plugin.xml icons/ddic.png templates/DDIC_Builder_Template.xlsx \
+                   com/ddicbuilder/adt/ui/DdicBuilderView.class com/ddicbuilder/adt/ui/ExportDialog.class \
+                   com/ddicbuilder/adt/text/So10Runner.class com/ddicbuilder/adt/text/ItfConverter.class \
+                   com/ddicbuilder/adt/adt/AdtHttp.class com/ddicbuilder/adt/adt/AdtClasses.class; do
+            grep -q " $f$" contents.txt || { echo "MISSING in the plug-in: $f"; exit 1; }
+          done
+          echo "All files present."
+
       - name: Add a landing page
         run: |
           cat > com.ddicbuilder.site/target/repository/index.html <<'HTML'
